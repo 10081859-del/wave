@@ -594,12 +594,14 @@ body:has(.toast.on) .foot{visibility:hidden}
 .track i{position:absolute;inset:0 calc(100% - var(--end)) 0 var(--start);background:linear-gradient(90deg,#c3ceca,var(--sc))}
 .track::before,.track::after{content:"";position:absolute;top:50%;width:12px;height:12px;border:2px solid white;border-radius:50%;box-shadow:0 1px 3px #153e3625;background:#c3ceca;transform:translate(-50%,-50%);left:var(--start);z-index:1}
 .track::after{left:var(--end);background:var(--sc)}
-:root{--c22y:#FFCB02}
-.move.dn .track i{inset:0 calc(100% - var(--start)) 0 var(--end);background:var(--c22y)}
-.delta b.dn,.move b.dn{color:#141313;background:var(--c22y);border-radius:999px;padding:2px 8px 2px 6px;min-width:0}b.dn{display:inline-flex;align-items:center;justify-content:flex-end;gap:2px}.dnar{width:.8em;height:.8em;flex:none}
-.v.dn .dnar{width:15px;height:15px;margin-left:-2px;padding:2px;border-radius:50%;background:var(--c22y);color:#141313;box-sizing:border-box}
-.wkey .lostkey i{background:#FFE681;border:1.3px solid var(--c22y)}
-.dipnote{display:flex;align-items:center;gap:8px;margin:12px 0 0;padding-top:11px;border-top:1px solid var(--line);font:450 12.5px/1.4 Inter,system-ui,sans-serif;color:var(--mute)}.dipnote .dnar{width:17px;height:17px;padding:3px;border-radius:50%;background:var(--c22y);color:#141313;box-sizing:border-box}.ruler{color:var(--mute);font-size:11.5px;margin-top:2px}
+:root{--c22y:#FFCB02;--up:#4DA08C;--c22yt:#B08600}
+.move .track i{background:linear-gradient(90deg,#c3ceca,var(--up))}.move .track::after{background:var(--up)}
+.move.dn .track i{inset:0 calc(100% - var(--start)) 0 var(--end);background:var(--c22y)}.move.dn .track::after{background:var(--c22y)}
+.delta b.dn,.move b.dn{color:var(--c22yt)}b.dn{display:inline-flex;align-items:center;justify-content:flex-end;gap:2px}.dnar{width:.8em;height:.8em;flex:none}.dnar path{stroke-width:2.2}
+.v.dn .dnar{width:14px;height:14px;margin-left:-2px;color:var(--c22yt)}
+.wkey span:nth-child(2) i{background:var(--up)!important}.wkey .lostkey i{background:var(--c22y)}
+.key span.upkey i{background:var(--up)}.key span.dnkey i{background:var(--c22y)}
+.dipnote{display:flex;align-items:center;gap:7px;margin:12px 0 0;padding-top:11px;border-top:1px solid var(--line);font:450 12.5px/1.4 Inter,system-ui,sans-serif;color:var(--mute)}.dipnote .dnar{width:15px;height:15px;color:var(--c22yt)}.ruler{color:var(--mute);font-size:11.5px;margin-top:2px}
 @media(max-width:1090px){
  .k{padding:14px 12px;gap:10px}.ic{width:34px;border-radius:11px}.kv{font-size:18px}.kv small{font-size:14px}
  .bento.compare{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}.qgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1136,8 +1138,8 @@ function wheel(key,sc,base=null){
  for(const id in SLA){
    const s=SLA[id][0],v=sc[id],first=base?.[id];
    for(let level=1;level<=5;level++){
-     const part=query(id+'_'+level);if(!(v>=level)){if(first>=level&&v>0){part.setAttribute('fill','#FFE681');part.setAttribute('stroke','#FFCB02');part.setAttribute('stroke-width','1.2');part.classList.add('lost')}continue}
-     part.setAttribute('fill',level<=first?flatGrey:cellCol(s,level));
+     const part=query(id+'_'+level);if(!(v>=level)){if(first>=level&&v>0){part.setAttribute('fill','#FFCB02');part.classList.add('lost')}continue}
+     part.setAttribute('fill',level<=first?flatGrey:base?'#4DA08C':cellCol(s,level));
      if(key==='fn'){part.classList.add('grow');part.style.animationDelay=(level-1)*72+'ms'}
    }
    query('t'+id).textContent=`${id}. ${QS[id]} · ${first?'First '+first+' / 5 · Last ':''}${valTxt(v)}`;
@@ -1162,7 +1164,7 @@ function wheelBlock(){
 }
 function changes(secs){
  const pc=v=>(v-1)*25;
- return `<section class="bx changes"><h3>Change by section</h3><p class="key"><span><i></i>First session</span><span><i></i>Last session</span></p>${secs.map(({name,i,avg})=>{
+ return `<section class="bx changes"><h3>Change by section</h3><p class="key"><span><i></i>First session</span><span class="upkey"><i></i>Increase</span>${secs.some(({i,avg})=>isDip(avg-secAvg(DEMO.first,i)))?'<span class="dnkey"><i></i>Lower this time</span>':''}</p>${secs.map(({name,i,avg})=>{
    const f=secAvg(DEMO.first,i),dip=isDip(avg-f);
    return `<div class="move${dip?' dn':''}" style="--sc:${PAL[i][1]};--start:${pc(f)}%;--end:${pc(avg)}%">
      <div class="movetitle"><span>${scoreName(i)}</span><span>${value(f)} → ${value(avg)}</span>${deltaB(avg-f)}</div>
