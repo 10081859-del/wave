@@ -811,7 +811,7 @@ window.addEventListener('error',function(e){
 <section class="ph view" id="phv" hidden aria-label="Read the board from a photo">
   <div id="ph1">
     <h2>Read a board photo</h2>
-    <p class="sub">Photograph the whole board from directly above. Keep all four corners in view and leave a small gap between tokens.</p>
+    <p class="sub">Stand on the front side of the board, so the six headings are at the top, and photograph it straight from above. Keep all four corners in view.</p>
     <div class="capture">
       <label class="drop" id="drop">
         <input type="file" id="file" accept="image/*" aria-label="Take or choose a photo">
@@ -1607,22 +1607,21 @@ function load(f){
       g.save();g.translate(iw/2,ih/2);g.rotate(q*Math.PI/2);g.drawImage(im,-w0/2,-h0/2,w0,h0);g.restore();idata=g.getImageData(0,0,iw,ih)};
     orient(0);img=im;URL.revokeObjectURL(url);turned=0;phStep(2);document.getElementById('ph2s').textContent='Finding the board…';
     setTimeout(()=>{let ok=false;try{
-      // upright first; if the board is not found that way, try it upside down, then on either side, and keep the best fit
       let best=null;autoFit=false;
-      // first the header tiles: they say which way the board faces, so the photo is turned upright and found again
+      // first the header tiles, which stand out even on a white table
       {const A=headerDetect(idata.data,iw,ih);
-       if(A){const q=((Math.round(-A.ang/(Math.PI/2))%4)+4)%4;if(q)orient(q);const B=q?headerDetect(idata.data,iw,ih):A;
+       if(A){const q=((Math.round(-A.ang/(Math.PI/2))%4)+4)%4,B=q?null:A;// the photo is never turned: headings must already be at the top
          const inside=B&&B.pts.every(p=>p[0]>-iw*.04&&p[0]<iw*1.04&&p[1]>-ih*.04&&p[1]<ih*1.04);
          if(inside&&B.cells>=6){const R=refineCorners(idata.data,iw,ih,B.pts,{maxPt:30,noRot:true}),f1=fitQuality(idata.data,iw,ih,R.pts);
            // the usual edge search from the board's outline, now that the photo is the right way up, can beat both
            const O=refineCorners(idata.data,iw,ih,autoCorners(idata.data,iw,ih),{maxPt:30,noRot:true}),f2=fitQuality(idata.data,iw,ih,O.pts);
-           const P=(f1+R.hdr/60>=f2+O.hdr/60?R:O).pts;best={q,P,f:9,sc:99};autoFit=true}else if(q)orient(0)}}
+           const P=(f1+R.hdr/60>=f2+O.hdr/60?R:O).pts;best={q:0,P,f:9,sc:99};autoFit=true}}}
       if(!best)
-      // the grid alone can line up upside down too, so the dark header row has to sit at the top as well
-      for(const q of [0,2,1,3]){if(q)orient(q);const R=refineCorners(idata.data,iw,ih,autoCorners(idata.data,iw,ih),{maxPt:30,noRot:true}),f=fitQuality(idata.data,iw,ih,R.pts),sc=f+R.hdr/60;
+      // otherwise the board's outline and grid
+      for(const q of [0]){const R=refineCorners(idata.data,iw,ih,autoCorners(idata.data,iw,ih),{maxPt:30,noRot:true}),f=fitQuality(idata.data,iw,ih,R.pts),sc=f+R.hdr/60;
         if(!best||sc>best.sc)best={q,P:R.pts,f,sc};if(f>=1.25&&R.hdr>=70)break}
       orient(best.q);pts=best.P;turned=best.q;ok=best.f>=1.25;if(ok){frontal(pts);try{columnFix()}catch(e){}}}catch(e){orient(0);turned=0;pts=guessCorners()}
-    document.getElementById('ph2s').textContent=ok?'The dots should already sit on the four corners of the green board. If one is off, drag it: 1 top left, 2 top right, 3 bottom right, 4 bottom left.':'The board could not be found by itself. Drag the four dots onto the corners of the green board: 1 top left, 2 top right, 3 bottom right, 4 bottom left.';drawStage()},30)};
+    document.getElementById('ph2s').textContent=ok?'The dots should already sit on the four corners of the green board. If one is off, drag it: 1 top left, 2 top right, 3 bottom right, 4 bottom left. If the headings are at the bottom, take the photo again from the front of the board.':'The board could not be found by itself. Drag the four dots onto the corners of the green board: 1 top left, 2 top right, 3 bottom right, 4 bottom left. For the best result, photograph the board from its front (headings at the top), straight from above.';drawStage()},30)};
   im.onerror=()=>{URL.revokeObjectURL(url);toast('This image could not be opened')};im.src=url;
 }
 // once the board is found, show it straight on and landscape, with a margin round it, so the dots are easy to fine-tune
@@ -1697,7 +1696,7 @@ function drawLines(){const lw=Math.max(iw,ih)/400;quad.innerHTML=`<path d="M${pt
 function readBoard(){
   // snap the corners to the printed layout (also turns a photo taken from another side of the table), then read
   // corners found from the header tiles are kept as they are; dots placed by hand are snapped to the printed layout
-  if(!autoFit)try{const R=refineCorners(idata.data,iw,ih,pts,{maxPt:30});pts=R.pts;turned=(turned+R.rot)%4}catch(e){}
+  if(!autoFit)try{const R=refineCorners(idata.data,iw,ih,pts,{maxPt:30,noRot:true});pts=R.pts}catch(e){}
   found=readWave(idata.data,iw,ih,pts);
   // if the grid does not sit on the board, nothing is trusted
   misfit=!autoFit&&fitQuality(idata.data,iw,ih,pts)<1.25;if(misfit)for(const k in found)found[k].sure=false;
