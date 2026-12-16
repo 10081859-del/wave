@@ -773,6 +773,7 @@ window.addEventListener('error',function(e){
  </nav>
  <div class="prog"><div class="meter" aria-hidden="true"><i id="bar"></i></div><span id="count"></span></div>
  <div class="acts">
+  <button class="btn bact" id="rndTop" aria-label="Random fill" title="Fill the board with random sample scores"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3.5q2.5 0 4 2.2l3 5.6q1.5 2.2 4 2.2H21M3 17h3.5q2.5 0 4-2.2M14 9.2q1.5-2.2 4-2.2H21M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5"/></svg><span class="lg">Random fill</span><span class="sh">Random</span></button>
   <button class="btn bact" id="reset" aria-label="Clear board" title="Clear board"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14q0 1 2 1h8q2 0 2-1l1-14M10 10v7m4-7v7"/></svg><span class="lg">Clear board</span><span class="sh">Clear</span></button>
   <button class="btn pri" id="copy"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10q0-2 2-2h9q2 0 2 2v9q0 2-2 2h-9q-2 0-2-2ZM15 5V4q0-1-1-1H5Q3 3 3 5v9q0 1 1 1h1"/></svg>Copy as text</button>
  </div>
@@ -1009,6 +1010,7 @@ byId('rnd').onclick=()=>{
  items.forEach(it=>{const v=Math.round(base[it.sec]+(Math.random()*2-1)*1.1);score[it.id]=Math.max(1,Math.min(5,v))});
  repaint();toast('Random fill · '+undoMessage(),2600)
 };
+byId('rndTop').onclick=()=>byId('rnd').onclick();
 const rb=byId('reset'),originalReset=rb.innerHTML;
 let clearTimer=0;
 function disarm(){
@@ -1499,10 +1501,18 @@ drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('on');
 function load(f){
   if(!/^image\//.test(f.type))return toast('Please choose an image');
   const url=URL.createObjectURL(f),im=new Image();
-  im.onload=()=>{const k=Math.min(1,1800/Math.max(im.naturalWidth,im.naturalHeight));iw=Math.round(im.naturalWidth*k);ih=Math.round(im.naturalHeight*k);
-    pc.width=iw;pc.height=ih;const g=pc.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0,iw,ih);idata=g.getImageData(0,0,iw,ih);
-    img=im;URL.revokeObjectURL(url);turned=0;phStep(2);document.getElementById('ph2s').textContent='Finding the board…';
-    setTimeout(()=>{let ok=false;try{pts=autoCorners(idata.data,iw,ih);const R=refineCorners(idata.data,iw,ih,pts,{maxPt:30});pts=R.pts;turned=R.rot;ok=fitQuality(idata.data,iw,ih,pts)>=1.25}catch(e){pts=guessCorners()}
+  im.onload=()=>{const k=Math.min(1,1800/Math.max(im.naturalWidth,im.naturalHeight)),w0=Math.round(im.naturalWidth*k),h0=Math.round(im.naturalHeight*k);
+    // draw the photo turned by q quarter turns, so a board shot from another side of the table can be read (and shown) the right way up
+    const orient=q=>{iw=q%2?h0:w0;ih=q%2?w0:h0;pc.width=iw;pc.height=ih;const g=pc.getContext('2d',{willReadFrequently:true});
+      g.save();g.translate(iw/2,ih/2);g.rotate(q*Math.PI/2);g.drawImage(im,-w0/2,-h0/2,w0,h0);g.restore();idata=g.getImageData(0,0,iw,ih)};
+    orient(0);img=im;URL.revokeObjectURL(url);turned=0;phStep(2);document.getElementById('ph2s').textContent='Finding the board…';
+    setTimeout(()=>{let ok=false;try{
+      // upright first; if the board is not found that way, try it upside down, then on either side, and keep the best fit
+      let best=null;
+      // the grid alone can line up upside down too, so the dark header row has to sit at the top as well
+      for(const q of [0,2,1,3]){if(q)orient(q);const R=refineCorners(idata.data,iw,ih,autoCorners(idata.data,iw,ih),{maxPt:30,noRot:true}),f=fitQuality(idata.data,iw,ih,R.pts),sc=f+R.hdr/60;
+        if(!best||sc>best.sc)best={q,P:R.pts,f,sc};if(f>=1.25&&R.hdr>=70)break}
+      orient(best.q);pts=best.P;turned=best.q;ok=best.f>=1.25}catch(e){orient(0);turned=0;pts=guessCorners()}
     document.getElementById('ph2s').textContent=ok?'The dots should already sit on the four corners of the green board. If one is off, drag it: 1 top left, 2 top right, 3 bottom right, 4 bottom left.':'The board could not be found by itself. Drag the four dots onto the corners of the green board: 1 top left, 2 top right, 3 bottom right, 4 bottom left.';drawStage()},30)};
   im.onerror=()=>{URL.revokeObjectURL(url);toast('This image could not be opened')};im.src=url;
 }
