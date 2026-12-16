@@ -1287,7 +1287,7 @@ const MINT=[231,241,238],HEAD=[71,119,109];
 const DES=[[0xD7,0xF1,0xEC],[0xA5,0xDD,0xD4],[0x4F,0xAE,0x9B],[0x20,0x7D,0x6D],[0x0E,0x52,0x47]].map(c=>c.map((v,k)=>v/MINT[k]));
 const pct=(a,p)=>{const b=Float64Array.from(a).sort();return b[Math.min(b.length-1,Math.max(0,Math.floor(b.length*p)))]};
 const lum=c=>.3*c[0]+.59*c[1]+.11*c[2];
-let img=null,iw=0,ih=0,idata=null,pts=null,found=null,turned=0,misfit=false;
+let img=null,iw=0,ih=0,idata=null,pts=null,found=null,turned=0,misfit=false,autoFit=false;
 function solve(A,b){const n=b.length,M=A.map((r,i)=>[...r,b[i]]);
   for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;[M[c],M[p]]=[M[p],M[c]];
     for(let r=0;r<n;r++)if(r!==c){const f=M[r][c]/M[c][c];for(let k=c;k<=n;k++)M[r][k]-=f*M[c][k]}}
@@ -1432,6 +1432,96 @@ function refineCorners(data,iw,ih,pts0,opt={}){
         const s=edgeScore(homog(q),dd);if(s>cur+1e-6){cur=s;pts=q;moved=true}}}}
   cur=edgeScore(homog(pts),2,true);return{pts,rot,hdr:best.s,gain:cur-start,edge:cur};
 }
+// find the board from its six dark header tiles: they give its direction, side and size even when the photo is tilted, turned or folded;
+// the tokens below them then pin down the rest of the grid
+function fitHom(P,inv){// least squares homography board->image (or image->board when inv) from [bx,by,ix,iy] pairs
+  const N=Array.from({length:8},()=>new Float64Array(8)),r=new Float64Array(8);
+  for(const p of P){const[x,y,u,v]=inv?[p[2],p[3],p[0],p[1]]:p,w=p[4]||1;
+    for(const[row,t]of [[[x,y,1,0,0,0,-u*x,-u*y],u],[[0,0,0,x,y,1,-v*x,-v*y],v]])
+      for(let i=0;i<8;i++){r[i]+=w*row[i]*t;for(let j=0;j<8;j++)N[i][j]+=w*row[i]*row[j]}}
+  const h=solve(N.map(a=>[...a]),[...r]);if(h.some(v=>!isFinite(v)))return null;
+  return(x,y)=>{const d=h[6]*x+h[7]*y+1;return[(h[0]*x+h[1]*y+h[2])/d,(h[3]*x+h[4]*y+h[5])/d]}}
+function headerDetect(data,iw,ih){
+  const k=Math.max(1,Math.max(iw,ih)/1000),w=Math.floor(iw/k),h=Math.floor(ih/k),M=new Uint8Array(w*h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=((Math.floor(y*k))*iw+Math.floor(x*k))*4,r=data[i],g=data[i+1],b=data[i+2];
+    if(Math.max(g,b)-r>12&&g<236)M[y*w+x]=1}// green and teal ink: header tiles and tokens, not the pale paper or the table
+  const lab=new Int32Array(w*h),C=[],st=[];
+  for(let s=0;s<w*h;s++)if(M[s]&&!lab[s]){const c={id:C.length+1,n:0,sx:0,sy:0,sxx:0,syy:0,sxy:0};lab[s]=c.id;st.push(s);
+    while(st.length){const j=st.pop(),x=j%w,y=(j/w)|0;c.n++;c.sx+=x;c.sy+=y;c.sxx+=x*x;c.syy+=y*y;c.sxy+=x*y;
+      if(x>0&&M[j-1]&&!lab[j-1]){lab[j-1]=c.id;st.push(j-1)}if(x<w-1&&M[j+1]&&!lab[j+1]){lab[j+1]=c.id;st.push(j+1)}
+      if(y>0&&M[j-w]&&!lab[j-w]){lab[j-w]=c.id;st.push(j-w)}if(y<h-1&&M[j+w]&&!lab[j+w]){lab[j+w]=c.id;st.push(j+w)}}
+    C.push(c)}
+  const minN=w*h*.0003;
+  for(const c of C){if(c.n<minN)continue;const mx=c.sx/c.n,my=c.sy/c.n,a=c.sxx/c.n-mx*mx,b=c.syy/c.n-my*my,d=c.sxy/c.n-mx*my;
+    const t=(a+b)/2,q=Math.sqrt(Math.max(0,((a-b)/2)**2+d*d)),l1=t+q,l2=Math.max(1e-6,t-q),ang=.5*Math.atan2(2*d,a-b);
+    Object.assign(c,{mx,my,l1,l2,ang,ratio:Math.sqrt(l1/l2),len:2*Math.sqrt(3*l1),wid:2*Math.sqrt(3*l2)})}
+  const cand=C.filter(c=>c.n>=minN&&c.ratio>2.4&&c.ratio<8);
+  if(cand.length<4)return null;
+  // the longest run of similar, parallel, lined-up bars is the header row
+  let row=null;
+  for(let i=0;i<cand.length;i++)for(let j=i+1;j<cand.length;j++){const A=cand[i],B=cand[j];
+    const dx=B.mx-A.mx,dy=B.my-A.my,L=Math.hypot(dx,dy);if(L<1)continue;const ux=dx/L,uy=dy/L;
+    const par=c=>Math.abs(Math.sin(c.ang-Math.atan2(uy,ux)))<.3;if(!par(A)||!par(B))continue;
+    const set=cand.filter(c=>par(c)&&Math.abs((c.mx-A.mx)*uy-(c.my-A.my)*ux)<Math.max(A.wid,B.wid)*.9&&c.n<A.n*3&&c.n>A.n/3);
+    if(set.length>=4&&(!row||set.length>row.set.length||(set.length===row.set.length&&L>row.L)))row={set,ux,uy,L}}
+  if(!row)return null;
+  let{set,ux,uy}=row;
+  // the side with the tokens is down
+  const hid=new Set(set.map(c=>c.id));let side=0;
+  for(const c of C)if(c.n>=minN&&!hid.has(c.id))side+=c.n*Math.sign((c.mx-set[0].mx)*-uy+(c.my-set[0].my)*ux);
+  let dnx=-uy,dny=ux;if(side<0){dnx=-dnx;dny=-dny}
+  const rx=dny,ry=-dnx;// right = down turned a quarter
+  set=set.map(c=>({c,t:c.mx*rx+c.my*ry})).sort((a,b)=>a.t-b.t);
+  if(set.length>6)return null;
+  // tile spacing shrinks with distance, so each gap is measured against its neighbours; a stray bar at either end is dropped
+  const stepsOf=S=>{const g=[];for(let i=1;i<S.length;i++)g.push(S[i].t-S[i-1].t);
+    return g.map((v,i)=>Math.max(1,Math.round(v/Math.min(v,g[i-1]??v,g[i+1]??v))))};
+  let steps=stepsOf(set),span=steps.reduce((a,b)=>a+b,0);
+  while(span>5&&set.length>4){const L=stepsOf(set.slice(1)),R=stepsOf(set.slice(0,-1)),sl=L.reduce((a,b)=>a+b,0),sr=R.reduce((a,b)=>a+b,0);
+    if(sl<=sr){set=set.slice(1);steps=L;span=sl}else{set=set.slice(0,-1);steps=R;span=sr}}
+  if(span>5)return null;
+  const offsets=[];for(let o=0;o+span<=5;o++)offsets.push(o);
+  let best=null;
+  for(const o of offsets){
+    const idx=[o];steps.forEach(s=>idx.push(idx[idx.length-1]+s));
+    const P=[];
+    set.forEach(({c},m)=>{const ci=idx[m],a=c.len/2,b=c.wid/2,cx=c.mx,cy=c.my;
+      const pt=(sa,sb)=>[(cx+sa*a*rx+sb*b*dnx)*k,(cy+sa*a*ry+sb*b*dny)*k];
+      const X0=CX[ci],X1=CX[ci]+CW;
+      [[X0,17,-1,-1],[X1,17,1,-1],[X1,58,1,1],[X0,58,-1,1]].forEach(([bx,by,sa,sb])=>P.push([bx,by,...pt(sa,sb),1]))});
+    let H=fitHom(P),cells=0,err=0;if(!H)continue;
+    // the header row alone cannot tell how far the board runs away from the camera: try stretches and tilts down the board,
+    // keep the one where tokens fill the card places and nothing green lies in the gaps or below the last card
+    {const at=(bx,by)=>{const[u,v]=H(bx,by),x=Math.round(u/k),y=Math.round(v/k);return x>=0&&y>=0&&x<w&&y<h&&M[y*w+x]&&!hid.has(lab[y*w+x])?1:0};
+     const SP=[];// sample points: [bx,by,weight]
+     for(let c=0;c<6;c++){for(let r=0;r<COUNTS[c];r++)for(let i=0;i<5;i++)for(let j=0;j<4;j++)SP.push([CX[c]+CW*(.15+.7*i/4),RY(r)+CH*(.18+.64*j/3),1]);
+       for(let i=0;i<5;i++){SP.push([CX[c]+CW*(.15+.7*i/4),63.5,-1.5]);for(const dy of [20,45,70])SP.push([CX[c]+CW*(.15+.7*i/4),RY(COUNTS[c])+dy,-1.5])}}
+     let bs=null;
+     for(let sc=.7;sc<=1.75;sc+=.025)for(let pp=-.45;pp<=.75;pp+=.075){const wy=y=>17+(y-17)*sc/(1+pp*(y-17)/825);let t=0;
+       for(const[bx,by,wt]of SP)t+=wt*at(bx,wy(by));if(!bs||t>bs.t)bs={t,sc,pp}}
+     const wy=y=>17+(y-17)*bs.sc/(1+bs.pp*(y-17)/825),G=[];
+     for(let i=0;i<=6;i++)for(let j=0;j<=6;j++){const bx=BW*i/6,by=17+(BH-17)*j/6;G.push([bx,by,...H(bx,wy(by)),1])}
+     const Hs=fitHom(G);if(Hs){H=Hs;P.splice(0,P.length,...P.map(p=>p));}}
+    // tokens: the green inside each card place, mapped back, says where that card really is
+    for(let it=0;it<3;it++){const Hi=fitHom(P,true);if(!Hi)break;
+      const S={};
+      for(let y=0;y<h;y+=1)for(let x=0;x<w;x+=1){const j=y*w+x;if(!M[j]||hid.has(lab[j]))continue;
+        const[bx,by]=Hi(x*k,y*k);if(by<62||by>BH||bx<0||bx>BW)continue;
+        const c=CX.findIndex(X=>bx>=X-14&&bx<=X+CW+14);if(c<0)continue;const r=Math.round((by-69-CH/2)/109);if(r<0||r>=COUNTS[c])continue;
+        const key=c+'_'+r,s=S[key]||(S[key]={n:0,x:0,y:0,c,r});s.n++;s.x+=x*k;s.y+=y*k}
+      const Q=P.filter(p=>p[4]===1);cells=0;
+      for(const key in S){const s=S[key],cx=CX[s.c]+CW/2,cy=RY(s.r)+CH/2;
+        const q=[[CX[s.c],RY(s.r)],[CX[s.c]+CW,RY(s.r)],[CX[s.c]+CW,RY(s.r)+CH],[CX[s.c],RY(s.r)+CH]].map(p=>H(...p));
+        let area=0;for(let i=0;i<4;i++){const a=q[i],b=q[(i+1)%4];area+=a[0]*b[1]-b[0]*a[1]}area=Math.abs(area)/2/(k*k);
+        if(s.n<area*.4)continue;cells++;Q.push([cx,cy,s.x/s.n,s.y/s.n,.6])}
+      const H2=fitHom(Q);if(!H2)break;H=H2;
+      if(it===2){err=0;for(const p of Q){const[u,v]=H(p[0],p[1]);err+=Math.hypot(u-p[2],v-p[3])}err/=Q.length}}
+    const sc=cells-err/Math.max(1,set[0].c.wid*k)*2;
+    if(!best||sc>best.sc)best={sc,H,cells,err,tiles:set.length}}
+  if(!best||best.cells<3)return null;
+  const H=best.H;
+  return{pts:[[0,0],[BW,0],[BW,BH],[0,BH]].map(p=>H(...p)),ang:Math.atan2(ry,rx),cells:best.cells,tiles:best.tiles,err:best.err};
+}
 function autoCorners(data,iw,ih){
   const k=Math.max(1,Math.max(iw,ih)/420),w=Math.floor(iw/k),h=Math.floor(ih/k);
   const at=(x,y)=>{const i=(Math.min(ih-1,Math.floor(y*k))*iw+Math.min(iw-1,Math.floor(x*k)))*4;return[data[i],data[i+1],data[i+2]]};
@@ -1454,7 +1544,17 @@ function autoCorners(data,iw,ih){
     cands.push([[0,0],[BW,0],[BW,BH],[0,BH]].map(p=>Hc(...p)));
   }
   // green things only (tokens and header tiles): works on a white or grey table where the pale board blends in
-  {const P=[];for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const c=at(x,y),g=c[1]-Math.max(c[0],c[2]*.92);if(g>14&&c[1]<235)P.push([x,y])}
+  {const G=new Uint8Array(w*h);for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const c=at(x,y),g=c[1]-Math.max(c[0],c[2]*.92);if(g>14&&c[1]<235)G[y*w+x]=1}
+   const greenSets=[];{const all=[];for(let i=0;i<w*h;i++)if(G[i])all.push([i%w,(i/w)|0]);greenSets.push(all)}
+   {// join tokens that sit a few pixels apart, then keep the largest patch
+    const D=new Uint8Array(w*h),R=Math.max(2,Math.round(w/140));
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(G[y*w+x])for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++){const X=x+dx,Y=y+dy;if(X>=0&&Y>=0&&X<w&&Y<h)D[Y*w+X]=1}
+    const lab=new Int32Array(w*h),st=[];let n=0,bestL=0,bestN=0;
+    for(let i=0;i<w*h;i++)if(D[i]&&!lab[i]){n++;let cnt=0;st.push(i);lab[i]=n;while(st.length){const j=st.pop();if(G[j])cnt++;const x=j%w,y=(j/w)|0;
+      for(const k of [x>0?j-1:-1,x<w-1?j+1:-1,y>0?j-w:-1,y<h-1?j+w:-1])if(k>=0&&D[k]&&!lab[k]){lab[k]=n;st.push(k)}}
+      if(cnt>bestN){bestN=cnt;bestL=n}}
+    const big=[];for(let i=0;i<w*h;i++)if(G[i]&&lab[i]===bestL)big.push([i%w,(i/w)|0]);if(big.length<greenSets[0].length*.97)greenSets.push(big)}
+   for(const P of greenSets)
     if(P.length>w*h*.03){const q=(f,p)=>{const v=P.map(f).sort((a,b)=>a-b);return v[Math.floor(p*(v.length-1))]};
       const pick=(f,p)=>{const t=q(f,p);let b=null,bd=1e9;for(const pt of P){const d=Math.abs(f(pt)-t);if(d<bd){bd=d;b=pt}}return b};
       const quad=[pick(p=>p[0]+p[1],.003),pick(p=>p[0]-p[1],.997),pick(p=>p[0]+p[1],.997),pick(p=>p[0]-p[1],.003)].map(p=>[p[0]*k,p[1]*k]);
@@ -1508,14 +1608,71 @@ function load(f){
     orient(0);img=im;URL.revokeObjectURL(url);turned=0;phStep(2);document.getElementById('ph2s').textContent='Finding the board…';
     setTimeout(()=>{let ok=false;try{
       // upright first; if the board is not found that way, try it upside down, then on either side, and keep the best fit
-      let best=null;
+      let best=null;autoFit=false;
+      // first the header tiles: they say which way the board faces, so the photo is turned upright and found again
+      {const A=headerDetect(idata.data,iw,ih);
+       if(A){const q=((Math.round(-A.ang/(Math.PI/2))%4)+4)%4;if(q)orient(q);const B=q?headerDetect(idata.data,iw,ih):A;
+         const inside=B&&B.pts.every(p=>p[0]>-iw*.04&&p[0]<iw*1.04&&p[1]>-ih*.04&&p[1]<ih*1.04);
+         if(inside&&B.cells>=6){const R=refineCorners(idata.data,iw,ih,B.pts,{maxPt:30,noRot:true}),f1=fitQuality(idata.data,iw,ih,R.pts);
+           // the usual edge search from the board's outline, now that the photo is the right way up, can beat both
+           const O=refineCorners(idata.data,iw,ih,autoCorners(idata.data,iw,ih),{maxPt:30,noRot:true}),f2=fitQuality(idata.data,iw,ih,O.pts);
+           const P=(f1+R.hdr/60>=f2+O.hdr/60?R:O).pts;best={q,P,f:9,sc:99};autoFit=true}else if(q)orient(0)}}
+      if(!best)
       // the grid alone can line up upside down too, so the dark header row has to sit at the top as well
       for(const q of [0,2,1,3]){if(q)orient(q);const R=refineCorners(idata.data,iw,ih,autoCorners(idata.data,iw,ih),{maxPt:30,noRot:true}),f=fitQuality(idata.data,iw,ih,R.pts),sc=f+R.hdr/60;
         if(!best||sc>best.sc)best={q,P:R.pts,f,sc};if(f>=1.25&&R.hdr>=70)break}
-      orient(best.q);pts=best.P;turned=best.q;ok=best.f>=1.25}catch(e){orient(0);turned=0;pts=guessCorners()}
+      orient(best.q);pts=best.P;turned=best.q;ok=best.f>=1.25;if(ok){frontal(pts);try{columnFix()}catch(e){}}}catch(e){orient(0);turned=0;pts=guessCorners()}
     document.getElementById('ph2s').textContent=ok?'The dots should already sit on the four corners of the green board. If one is off, drag it: 1 top left, 2 top right, 3 bottom right, 4 bottom left.':'The board could not be found by itself. Drag the four dots onto the corners of the green board: 1 top left, 2 top right, 3 bottom right, 4 bottom left.';drawStage()},30)};
   im.onerror=()=>{URL.revokeObjectURL(url);toast('This image could not be opened')};im.src=url;
 }
+// once the board is found, show it straight on and landscape, with a margin round it, so the dots are easy to fine-tune
+function frontal(P){const H=homog(P),m=100,s=1800/(BW+2*m),W=Math.round((BW+2*m)*s),Hh=Math.round((BH+2*m)*s),d=idata.data,sw=iw,sh=ih,out=new ImageData(W,Hh),o=out.data;
+  for(let y=0;y<Hh;y++)for(let x=0;x<W;x++){const[u,v]=H((x+.5)/s-m,(y+.5)/s-m),j=(y*W+x)*4;o[j+3]=255;
+    if(!(u>=0&&v>=0&&u<sw-1&&v<sh-1)){o[j]=o[j+1]=o[j+2]=226;continue}
+    const X=u|0,Y=v|0,fx=u-X,fy=v-Y,i=(Y*sw+X)*4,k=i+sw*4;
+    for(let c=0;c<3;c++)o[j+c]=(d[i+c]*(1-fx)+d[i+4+c]*fx)*(1-fy)+(d[k+c]*(1-fx)+d[k+4+c]*fx)*fy}
+  iw=W;ih=Hh;pc.width=W;pc.height=Hh;idata=out;
+  pts=[[m*s,m*s],[(m+BW)*s,m*s],[(m+BW)*s,(m+BH)*s],[m*s,(m+BH)*s]]}
+// a folded or bent board does not lie in one plane, so after the straight-on view each column of tokens is lined up with its cards:
+// a stretch and shift down the column and a sideways shift, found from where the tokens actually lie
+function columnFix(){
+  const m=100,s=iw/(BW+2*m),k=2,w=Math.floor(iw/k),h=Math.floor(ih/k),d=idata.data,M=new Uint8Array(w*h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=((y*k)*iw+x*k)*4,r=d[i],g=d[i+1],b=d[i+2];if(Math.max(g,b)-r>12&&g<236)M[y*w+x]=1}
+  const lab=new Int32Array(w*h),st=[],blobs=[],sc=s/k,card=CW*CH*sc*sc;
+  for(let q=0;q<w*h;q++)if(M[q]&&!lab[q]){let n=0,sx=0,sy=0,x0=w,x1=0,y0=h,y1=0;lab[q]=1;st.push(q);
+    while(st.length){const j=st.pop(),x=j%w,y=(j/w)|0;n++;sx+=x;sy+=y;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+      for(const t of [x>0?j-1:-1,x<w-1?j+1:-1,y>0?j-w:-1,y<h-1?j+w:-1])if(t>=0&&M[t]&&!lab[t]){lab[t]=1;st.push(t)}}
+    const bw=(x1-x0+1)/sc,bh=(y1-y0+1)/sc;
+    if(n>card*.3&&bw>CW*.6&&bw<CW*1.35&&bh>CH*.55&&bh<CH*1.4)blobs.push({x:sx/n/sc-m,y:sy/n/sc-m})}
+  const T=[];
+  // sideways: a shift, and a lean when the column runs at a slant (blobs re-picked once along the fitted line)
+  const side=(B,cx)=>{let e=B.length?med(B.map(q=>q.x-cx)):0,f=0;
+    if(B.length>=3){const my=B.reduce((a,q)=>a+q.y,0)/B.length,mx=B.reduce((a,q)=>a+q.x-cx,0)/B.length;let sxy=0,syy=0;
+      for(const q of B){sxy+=(q.y-my)*(q.x-cx-mx);syy+=(q.y-my)**2}
+      if(syy>0){f=Math.max(-.25,Math.min(.25,sxy/syy));e=mx-f*(my-400);
+        if(med(B.map(q=>Math.abs(q.x-cx-e-f*(q.y-400))))>CW*.15){f=0;e=med(B.map(q=>q.x-cx))}}}
+    return{e,f}};
+  for(let c=0;c<6;c++){const cx=CX[c]+CW/2,yEnd=RY(COUNTS[c]-1)+CH+40;
+    let B=blobs.filter(b=>Math.abs(b.x-cx)<CW*.6&&b.y>62&&b.y<yEnd),S=side(B,cx);
+    B=blobs.filter(b=>Math.abs(b.x-cx-S.e-S.f*(b.y-400))<CW*.55&&b.y>62&&b.y<yEnd);if(B.length)S=side(B,cx);
+    const top=S.e+S.f*(69+CH/2-400),bot=S.e+S.f*(RY(COUNTS[c]-1)+CH/2-400);
+    if(Math.abs(top)>CW*.85||Math.abs(bot)>CW*.85){S.f=0;S.e=B.length?med(B.map(q=>q.x-cx)):0;if(Math.abs(S.e)>CW*.6)S.e=0}
+    let best={a:1,b:0,t:-1};
+    if(B.length>=2)for(let a=.8;a<=1.25;a+=.01)for(let o=-70;o<=70;o+=2){let t=0;
+      for(const q of B){let e=99;for(let r=0;r<COUNTS[c];r++)e=Math.min(e,Math.abs(69+CH/2+a*(RY(r)-69)+o-q.y));t+=Math.max(0,30-e)}
+      t-=Math.abs(a-1)*40+Math.abs(o)*.15;if(t>best.t)best={a,b:o,t}}
+    T.push({a:best.a,b:best.b,e:S.e,f:S.f})}
+  // remap: each output pixel takes the transform of its column (blended across the gaps between columns)
+  const cc=CX.map(x=>x+CW/2),tf=bx=>{if(bx<=cc[0])return T[0];if(bx>=cc[5])return T[5];let i=0;while(bx>cc[i+1])i++;const u=(bx-cc[i])/(cc[i+1]-cc[i]),A=T[i],B=T[i+1];
+      const f=Math.min(1,Math.max(0,(u-.35)/.3));return{a:A.a+(B.a-A.a)*f,b:A.b+(B.b-A.b)*f,e:A.e+(B.e-A.e)*f,f:A.f+(B.f-A.f)*f}};
+  const out=new ImageData(iw,ih),o=out.data;
+  for(let x=0;x<iw;x++){const bx=x/s-m,R=tf(bx);
+    for(let y=0;y<ih;y++){const by=y/s-m,wt=Math.min(1,Math.max(0,(by-40)/29)),sy=by+wt*((69+R.a*(by-69)+R.b)-by),sx=bx+wt*(R.e+R.f*(by-400));
+      const u=(sx+m)*s,v=(sy+m)*s,j=(y*iw+x)*4;o[j+3]=255;
+      if(!(u>=0&&v>=0&&u<iw-1&&v<ih-1)){o[j]=o[j+1]=o[j+2]=226;continue}
+      const X=u|0,Y=v|0,fx=u-X,fy=v-Y,i=(Y*iw+X)*4,l=i+iw*4;
+      for(let c=0;c<3;c++)o[j+c]=(d[i+c]*(1-fx)+d[i+4+c]*fx)*(1-fy)+(d[l+c]*(1-fx)+d[l+4+c]*fx)*fy}}
+  idata=out}
 const inPhoto=p=>[Math.max(0,Math.min(iw,p[0])),Math.max(0,Math.min(ih,p[1]))];
 // put the four dots in order round the shape, starting top left, so the outline can never cross itself
 function orderQuad(q){const cx=q.reduce((a,p)=>a+p[0],0)/4,cy=q.reduce((a,p)=>a+p[1],0)/4;
@@ -1533,16 +1690,17 @@ function drawStage(){
     h.onpointerdown=e=>{e.preventDefault();h.setPointerCapture(e.pointerId);
       h.onpointermove=ev=>{const r=stage.getBoundingClientRect();pts[i]=inPhoto([(ev.clientX-r.left)/r.width*iw,(ev.clientY-r.top)/r.height*ih]);
         h.style.left=pts[i][0]/iw*100+'%';h.style.top=pts[i][1]/ih*100+'%';drawLines()}};
-    h.onpointerup=h.onpointercancel=()=>{h.onpointermove=null;drawStage()};
+    h.onpointerup=h.onpointercancel=()=>{h.onpointermove=null;autoFit=false;drawStage()};
     stage.appendChild(h)});
 }
 function drawLines(){const lw=Math.max(iw,ih)/400;quad.innerHTML=`<path d="M${pts.join('L')}Z" fill="none" stroke="#47776d" stroke-width="${lw*2.2}"/>`}
 function readBoard(){
   // snap the corners to the printed layout (also turns a photo taken from another side of the table), then read
-  try{const R=refineCorners(idata.data,iw,ih,pts,{maxPt:30});pts=R.pts;turned=(turned+R.rot)%4}catch(e){}
+  // corners found from the header tiles are kept as they are; dots placed by hand are snapped to the printed layout
+  if(!autoFit)try{const R=refineCorners(idata.data,iw,ih,pts,{maxPt:30});pts=R.pts;turned=(turned+R.rot)%4}catch(e){}
   found=readWave(idata.data,iw,ih,pts);
   // if the grid does not sit on the board, nothing is trusted
-  misfit=fitQuality(idata.data,iw,ih,pts)<1.25;if(misfit)for(const k in found)found[k].sure=false;
+  misfit=!autoFit&&fitQuality(idata.data,iw,ih,pts)<1.25;if(misfit)for(const k in found)found[k].sure=false;
   drawRect(homog(pts));
 }
 function drawRect(H){
