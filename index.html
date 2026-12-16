@@ -595,13 +595,13 @@ body:has(.toast.on) .foot{visibility:hidden}
 .track::before,.track::after{content:"";position:absolute;top:50%;width:12px;height:12px;border:2px solid white;border-radius:50%;box-shadow:0 1px 3px #153e3625;background:#c3ceca;transform:translate(-50%,-50%);left:var(--start);z-index:1}
 .track::after{left:var(--end);background:var(--sc)}
 :root{--c22y:#FFCB02;--up:#4DA08C;--c22yt:#B08600}
-.move .track i{background:linear-gradient(90deg,#c3ceca,var(--up))}.move .track::after{background:var(--up)}
-.move.dn .track i{inset:0 calc(100% - var(--start)) 0 var(--end);background:var(--c22y)}.move.dn .track::after{background:var(--c22y)}
-.delta b.dn,.move b.dn{color:var(--c22yt)}b.dn{display:inline-flex;align-items:center;justify-content:flex-end;gap:2px}.dnar{width:.8em;height:.8em;flex:none}.dnar path{stroke-width:2.2}
+.ov .move .track i{background:linear-gradient(90deg,#c3ceca,var(--up))}.ov .move .track::after{background:var(--up)}
+.move.dn .track i{inset:0 calc(100% - var(--start)) 0 var(--end);background:linear-gradient(90deg,var(--sc),#c3ceca)}.ov .move.dn .track i{background:var(--c22y)}.ov .move.dn .track::after{background:var(--c22y)}
+.delta b.dn,.move b.dn{color:var(--ink)}.ov .delta b.dn,.ov .move b.dn{color:var(--c22yt)}b.dn{display:inline-flex;align-items:center;justify-content:flex-end;gap:2px}.dnar{width:.8em;height:.8em;flex:none}.dnar path{stroke-width:2.2}
 .v.dn .dnar{width:14px;height:14px;margin-left:-2px;color:var(--c22yt)}
 .wkey span:nth-child(2) i{background:var(--up)!important}.wkey .lostkey i{background:var(--c22y)}
 .key span.upkey i{background:var(--up)}.key span.dnkey i{background:var(--c22y)}
-.dipnote{display:flex;align-items:center;gap:7px;margin:12px 0 0;padding-top:11px;border-top:1px solid var(--line);font:450 12.5px/1.4 Inter,system-ui,sans-serif;color:var(--mute)}.dipnote .dnar{width:15px;height:15px;color:var(--c22yt)}.ruler{color:var(--mute);font-size:11.5px;margin-top:2px}
+.dipnote{display:flex;align-items:center;gap:7px;margin:12px 0 0;padding-top:11px;border-top:1px solid var(--line);font:450 12.5px/1.4 Inter,system-ui,sans-serif;color:var(--mute)}.dipnote .dnar{width:15px;height:15px;color:var(--ink)}.ov .dipnote .dnar{color:var(--c22yt)}.ruler{color:var(--mute);font-size:11.5px;margin-top:2px}
 @media(max-width:1090px){
  .k{padding:14px 12px;gap:10px}.ic{width:34px;border-radius:11px}.kv{font-size:18px}.kv small{font-size:14px}
  .bento.compare{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}.qgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1164,7 +1164,7 @@ function wheelBlock(){
 }
 function changes(secs){
  const pc=v=>(v-1)*25;
- return `<section class="bx changes"><h3>Change by section</h3><p class="key"><span><i></i>First session</span><span class="upkey"><i></i>Increase</span>${secs.some(({i,avg})=>isDip(avg-secAvg(DEMO.first,i)))?'<span class="dnkey"><i></i>Lower this time</span>':''}</p>${secs.map(({name,i,avg})=>{
+ return `<section class="bx changes"><h3>Change by section</h3><p class="key"><span><i></i>First session</span>${demoMode!=='overlay'?'<span><i></i>Last session</span>':'<span class="upkey"><i></i>Increase</span>'+(secs.some(({i,avg})=>isDip(avg-secAvg(DEMO.first,i)))?'<span class="dnkey"><i></i>Lower this time</span>':'')}</p>${secs.map(({name,i,avg})=>{
    const f=secAvg(DEMO.first,i),dip=isDip(avg-f);
    return `<div class="move${dip?' dn':''}" style="--sc:${PAL[i][1]};--start:${pc(f)}%;--end:${pc(avg)}%">
      <div class="movetitle"><span>${scoreName(i)}</span><span>${value(f)} → ${value(avg)}</span>${deltaB(avg-f)}</div>
@@ -1189,7 +1189,7 @@ function renderResults(focus=null){
  <div class="seg seg1" role="group" aria-label="Results data">${headButton('v','now',reportMode,'This session')}${headButton('v','demo',reportMode,'Before and after (demo)')}</div></header>
  <div class="kpi">${tile('avg','Overall average',value(r.overall)+'<small>/ 5</small>')}${tile('ans','Answered',r.answered+'<small>/ 33</small>')}${tile('up','Highest section',extreme(true))}${tile('dn','Lowest section',extreme(false))}</div>
  ${!demo&&chk.size?`<p class="flag">${chk.size} photo readings still need checking on the board.</p>`:''}
- <div class="bento${demo?' compare':''}"><section class="bx bwheel">${wheelBlock()}</section>
+ <div class="bento${demo?' compare'+(demoMode==='overlay'?' ov':''):''}"><section class="bx bwheel">${wheelBlock()}</section>
  ${demo?changes(r.secs):''}${averages}${lows}</div>
  <h3 class="lh">Every question<small>${demo?'First → Last · Sample data':r.na+' not applicable · '+r.un+' unanswered'}</small></h3>
  <div class="qgrid">${r.secs.map((s,i)=>`<section class="rs bx" style="--sc:${PAL[i][1]};--sl:${PAL[i][0]}"><h3>${s.name}<small>${value(s.avg)}</small></h3>
