@@ -582,7 +582,7 @@ body:has(.toast.on) .foot{visibility:hidden}
 .seg3 button[aria-pressed=true]{color:var(--ring);border-color:var(--head);font-weight:650}
 .wkey{justify-content:center;margin:6px 0}.wkey span,.key span{display:flex;align-items:center;gap:7px}
 .wkey i,.key i{width:12px;height:12px;border-radius:4px;background:#c3ceca}
-.wkey span:last-child i{background:linear-gradient(120deg,#579487,#bf9959,#6f87aa,#b97a7f,#8777a8,#819d60)}
+.wkey span:nth-child(2) i{background:linear-gradient(120deg,#579487,#bf9959,#6f87aa,#b97a7f,#8777a8,#819d60)}
 .duo{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center}.duo h4{font-size:17px;margin-bottom:20px}
 .delta{border-top:1px solid var(--line);text-align:center;padding:15px 0 2px;display:flex;align-items:center;gap:12px;justify-content:center}
 .delta strong,.delta b,.move b{font:600 17px var(--disp);color:var(--ink)}.delta b,.move b{color:#196853}
@@ -593,7 +593,11 @@ body:has(.toast.on) .foot{visibility:hidden}
 .track,.ruler{margin-inline:6px}.track{height:5px;border-radius:8px;background:#edf3f0;position:relative}
 .track i{position:absolute;inset:0 calc(100% - var(--end)) 0 var(--start);background:linear-gradient(90deg,#c3ceca,var(--sc))}
 .track::before,.track::after{content:"";position:absolute;top:50%;width:12px;height:12px;border:2px solid white;border-radius:50%;box-shadow:0 1px 3px #153e3625;background:#c3ceca;transform:translate(-50%,-50%);left:var(--start);z-index:1}
-.track::after{left:var(--end);background:var(--sc)}.ruler{color:var(--mute);font-size:11.5px;margin-top:2px}
+.track::after{left:var(--end);background:var(--sc)}
+.move.dn .track i{inset:0 calc(100% - var(--start)) 0 var(--end);background:repeating-linear-gradient(135deg,#bcc8c4 0 2.5px,#f1f4f3 2.5px 5px)}
+.delta b.dn,.move b.dn,.v.dn{color:#8a6f58}b.dn{display:inline-flex;align-items:center;justify-content:flex-end;gap:2px}.dnar{width:.8em;height:.8em;flex:none}.v.dn .dnar{width:13px;height:13px;margin-left:-3px}
+.wkey .lostkey i{background:#fff;border:1.3px dashed #93a39e}
+.dipnote{display:flex;align-items:center;gap:7px;margin:12px 0 0;padding-top:11px;border-top:1px solid var(--line);font:450 12.5px/1.4 Inter,system-ui,sans-serif;color:#8a6f58}.dipnote .dnar{width:13px;height:13px}.ruler{color:var(--mute);font-size:11.5px;margin-top:2px}
 @media(max-width:1090px){
  .k{padding:14px 12px;gap:10px}.ic{width:34px;border-radius:11px}.kv{font-size:18px}.kv small{font-size:14px}
  .bento.compare{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}.qgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1065,6 +1069,9 @@ const scoreName=i=>plain(SHORT[i]);
 const mean=a=>a.length?a.reduce((t,v)=>t+v,0)/a.length:null;
 const value=v=>v==null?'–':v.toFixed(1);
 const signed=v=>(v>0?'+':'')+v.toFixed(1);
+const DIP='<svg class="dnar" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2.5v7M3 6.6 6 9.5 9 6.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const isDip=d=>d!=null&&d<=-0.05;
+const deltaB=d=>isDip(d)?`<b class="dn" title="Lower than the first session">${DIP}${Math.abs(d).toFixed(1)}</b>`:`<b>${signed(d)}</b>`;
 function report(sc){
  const all=items.map(it=>sc[it.id]).filter(v=>v>0),answered=items.filter(it=>it.id in sc).length;
  const secs=SECTIONS.map(([name,k],i)=>{
@@ -1107,7 +1114,9 @@ const secAvg=(sc,s)=>{const v=Object.keys(SLA).filter(id=>SLA[id][0]===s).map(id
 const OFF=[0,-1,1,0,1,-1,0],OFF2=[1,0,0,-1,0,1,0];
 const DEMO={first:{},last:{}};
 {const F=[2.2,2.0,1.8,2.6,2.4,1.6],L=[3.6,3.4,3.0,3.8,3.2,3.0];
- for(const id in SLA){const s=SLA[id][0],j=+id.slice(1)-1;DEMO.first[id]=Math.max(1,Math.min(5,Math.round(F[s]+OFF[j%7])));DEMO.last[id]=Math.max(1,Math.min(5,Math.round(L[s]+OFF2[j%7])))}}
+ for(const id in SLA){const s=SLA[id][0],j=+id.slice(1)-1;DEMO.first[id]=Math.max(1,Math.min(5,Math.round(F[s]+OFF[j%7])));DEMO.last[id]=Math.max(1,Math.min(5,Math.round(L[s]+OFF2[j%7])))}
+ // progress is not a straight line: one section dips a little in the demo, so the comparison shows how a lower score looks
+ [3,3,3,2,3,3].forEach((v,j)=>{if(('R'+(j+1)) in SLA)DEMO.last['R'+(j+1)]=v})}
 const ICON={avg:'<path d="M3 9q3-4.5 6 0t6 0 6 0M3 16q3-4.5 6 0t6 0 6 0"/>',ans:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',up:'<path d="M12 19V5M6 11l6-6 6 6"/>',dn:'<path d="M12 5v14M6 13l6 6 6-6"/>'};
 const ico=k=>`<span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg></span>`;
 let reportMode='now',demoMode='overlay';
@@ -1125,7 +1134,7 @@ function wheel(key,sc,base=null){
  for(const id in SLA){
    const s=SLA[id][0],v=sc[id],first=base?.[id];
    for(let level=1;level<=5;level++){
-     const part=query(id+'_'+level);if(!(v>=level))continue;
+     const part=query(id+'_'+level);if(!(v>=level)){if(first>=level&&v>0){part.setAttribute('fill','#ffffff');part.setAttribute('stroke','#93a39e');part.setAttribute('stroke-width','1.1');part.setAttribute('stroke-dasharray','3 2.4');part.classList.add('lost')}continue}
      part.setAttribute('fill',level<=first?flatGrey:cellCol(s,level));
      if(key==='fn'){part.classList.add('grow');part.style.animationDelay=(level-1)*72+'ms'}
    }
@@ -1146,19 +1155,19 @@ function wheelBlock(){
  const first=report(DEMO.first),last=report(DEMO.last);
  return `<div class="flh">${title}${view}</div>`+
  (side?`<div class="duo"><figure><h4>First session</h4>${wheel('fa',DEMO.first)}</figure><figure><h4>Last session</h4>${wheel('fb',DEMO.last)}</figure></div>`:
- `<figure>${wheel('fd',DEMO.last,DEMO.first)}<figcaption class="wkey"><span><i></i>First session</span><span><i></i>Increase by last session</span></figcaption></figure>`)+
- `<p class="delta">Overall average <strong>${value(first.overall)} → ${value(last.overall)}</strong> <b>${signed(last.overall-first.overall)}</b></p>`
+ `<figure>${wheel('fd',DEMO.last,DEMO.first)}<figcaption class="wkey"><span><i></i>First session</span><span><i></i>Increase by last session</span>${Object.keys(DEMO.first).some(id=>DEMO.last[id]>0&&DEMO.last[id]<DEMO.first[id])?'<span class="lostkey"><i></i>Lower this time</span>':''}</figcaption></figure>`)+
+ `<p class="delta">Overall average <strong>${value(first.overall)} → ${value(last.overall)}</strong> ${deltaB(last.overall-first.overall)}</p>`
 }
 function changes(secs){
  const pc=v=>(v-1)*25;
  return `<section class="bx changes"><h3>Change by section</h3><p class="key"><span><i></i>First session</span><span><i></i>Last session</span></p>${secs.map(({name,i,avg})=>{
-   const f=secAvg(DEMO.first,i);
-   return `<div class="move" style="--sc:${PAL[i][1]};--start:${pc(f)}%;--end:${pc(avg)}%">
-     <div class="movetitle"><span>${scoreName(i)}</span><span>${value(f)} → ${value(avg)}</span><b>${signed(avg-f)}</b></div>
+   const f=secAvg(DEMO.first,i),dip=isDip(avg-f);
+   return `<div class="move${dip?' dn':''}" style="--sc:${PAL[i][1]};--start:${pc(f)}%;--end:${pc(avg)}%">
+     <div class="movetitle"><span>${scoreName(i)}</span><span>${value(f)} → ${value(avg)}</span>${deltaB(avg-f)}</div>
      <div class="track" aria-hidden="true"><i></i></div></div>`}).join('')}
-     <div class="ruler" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div></section>`
+     <div class="ruler" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div>${secs.some(({i,avg})=>isDip(avg-secAvg(DEMO.first,i)))?'<p class="dipnote">'+DIP+'A lower score is a place to talk about what changed.</p>':''}</section>`
 }
-const chip=(v,prev)=>v>0?`<span class="v">${prev!=null?'<small>'+prev+' →</small>':tokenSVG(v)}${v}</span>`:`<span class="v dim">${v===0?'N/A':'—'}</span>`;
+const chip=(v,prev)=>v>0?`<span class="v${prev>0&&v<prev?' dn':''}"${prev>0&&v<prev?' title="Lower than the first session"':''}>${prev!=null?'<small>'+prev+' →</small>':tokenSVG(v)}${v}${prev>0&&v<prev?DIP:''}</span>`:`<span class="v dim">${v===0?'N/A':'—'}</span>`;
 function renderResults(focus=null){
  const sc=activeScores(),r=report(sc),demo=isDemo(),before=demo?DEMO.first:{};
  const ranked=r.secs.filter(s=>s.avg!=null).sort((a,b)=>b.avg-a.avg);
